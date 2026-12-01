@@ -56,12 +56,12 @@
       <div class="card">
         <button class="setting" id="exportRow">
           <img class="si" src="assets/icons/set-backup.svg" alt="" />
-          <div class="s-body"><div class="s-title">Cadangkan Data</div><div class="s-sub">Unduh file cadangan (.json)</div></div>
+          <div class="s-body"><div class="s-title">Cadangkan Data</div><div class="s-sub">Simpan ke Documents + bagikan (survives reinstall)</div></div>
           <img class="chev" src="assets/icons/chevron.svg" alt="" />
         </button>
         <button class="setting" id="importRow">
           <img class="si" src="assets/icons/set-restore.svg" alt="" />
-          <div class="s-body"><div class="s-title">Pulihkan Data</div><div class="s-sub">Muat dari file cadangan</div></div>
+          <div class="s-body"><div class="s-title">Pulihkan Data</div><div class="s-sub">Auto-fetch dari Documents, atau pilih file manual</div></div>
           <img class="chev" src="assets/icons/chevron.svg" alt="" />
         </button>
         <button class="setting" id="resetRow">
@@ -106,17 +106,69 @@
     document.getElementById("themeRow").onclick = toggleTheme;
     document.getElementById("printRow").onclick = () => printReport(Store.get());
 
-    document.getElementById("exportRow").onclick = () => {
-      const blob = new Blob([JSON.stringify(Store.get(), null, 2)], { type: "application/json" });
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
-      a.download = "nyatet-cadangan-" + todayISO() + ".json";
-      a.click();
-      URL.revokeObjectURL(a.href);
-      toast("File cadangan diunduh");
+    const FS = () => (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Filesystem) || null;
+    const SH = () => (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Share) || null;
+
+    // Backup: write to Documents/nyatet-backup.json (survives uninstall) + share sheet
+    document.getElementById("exportRow").onclick = async () => {
+      const json = JSON.stringify(Store.get(), null, 2);
+      const fs = FS();
+      if (fs) {
+        try {
+          await fs.writeFile({ path: "nyatet-backup.json", data: json, directory: "DOCUMENTS", encoding: "utf8" });
+          toast("Backup disimpan di Documents/nyatet-backup.json");
+        } catch (e) {
+          // Fallback: browser download
+          const blob = new Blob([json], { type: "application/json" });
+          const a = document.createElement("a");
+          a.href = URL.createObjectURL(blob);
+          a.download = "nyatet-cadangan-" + todayISO() + ".json";
+          a.click();
+          URL.revokeObjectURL(a.href);
+          toast("File cadangan diunduh");
+        }
+        // Also open share sheet for cloud backup
+        const sh = SH();
+        if (sh) {
+          try {
+            const r = await fs.readFile({ path: "nyatet-backup.json", directory: "DOCUMENTS", encoding: "utf8" });
+            // share via a temp file in cache
+            const cache = await fs.writeFile({ path: "nyatet-backup.json", data: json, directory: "CACHE", encoding: "utf8" });
+            await sh.share({ title: "Nyatet Backup", dialogTitle: "Simpan cadangan", files: [cache.uri] });
+          } catch (e) { /* share optional */ }
+        }
+      } else {
+        const blob = new Blob([json], { type: "application/json" });
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = "nyatet-cadangan-" + todayISO() + ".json";
+        a.click();
+        URL.revokeObjectURL(a.href);
+        toast("File cadangan diunduh");
+      }
     };
+
+    // Restore: try Documents first (auto-fetch), then file picker fallback
+    async function restoreFromBackup() {
+      const fs = FS();
+      if (fs) {
+        try {
+          const r = await fs.readFile({ path: "nyatet-backup.json", directory: "DOCUMENTS", encoding: "utf8" });
+          const data = JSON.parse(r.data);
+          if (!Array.isArray(data) || data.some((x) => !x.id || !x.type || !x.date || typeof x.amount !== "number")) throw new Error("invalid");
+          if (!confirm(`Ditemukan ${data.length} transaksi di backup Documents. Pulihkan?`)) return;
+          Store.set(data); render(); toast("Data berhasil dipulihkan dari Documents");
+          return;
+        } catch (e) {
+          // File not found or invalid — fall through to file picker
+        }
+      }
+      // Fallback: file picker
+      document.getElementById("fileIn").click();
+    }
+
     const fileIn = document.getElementById("fileIn");
-    document.getElementById("importRow").onclick = () => fileIn.click();
+    document.getElementById("importRow").onclick = () => restoreFromBackup();
     fileIn.onchange = async () => {
       const f = fileIn.files[0];
       if (!f) return;
@@ -128,6 +180,22 @@
       } catch (e) { toast("File cadangan tidak valid"); }
       fileIn.value = "";
     };
+
+    // Auto-restore on first launch: if no local data but backup exists in Documents
+    (async () => {
+      if (Store.get().length > 0) return;
+      const fs = FS();
+      if (!fs) return;
+      try {
+        const r = await fs.readFile({ path: "nyatet-backup.json", directory: "DOCUMENTS", encoding: "utf8" });
+        const data = JSON.parse(r.data);
+        if (Array.isArray(data) && data.length > 0) {
+          if (confirm(`Ditemukan ${data.length} transaksi di backup Documents. Pulihkan?`)) {
+            Store.set(data); render(); toast("Data dipulihkan dari backup");
+          }
+        }
+      } catch (e) { /* no backup file — normal for first install */ }
+    })();
     document.getElementById("resetRow").onclick = () => {
       if (!Store.get().length) return toast("Data sudah kosong");
       if (confirm("Reset seluruh data dompet ke Rp 0?")) { Store.set([]); render(); toast("Semua data direset"); }
