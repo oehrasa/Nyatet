@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0a4fb4" />
+  <title>Nyatet. — Laporan</title>
+  <link rel="icon" href="assets/icons/logo.svg" />
+  <link rel="stylesheet" href="assets/css/style.css" />
+  <link rel="manifest" href="manifest.json" />
+  <meta name="theme-color" content="#0a4fb4" />
+  <link rel="apple-touch-icon" href="icons/icon-192.png" />
+</head>
+<body>
+  <div class="app">
+    <header class="hero compact" style="padding-bottom:84px">
+      <div class="topbar">
+        <div class="page-title-row">
+          <a class="icon-btn" href="index.html" title="Kembali"><img src="assets/icons/back.svg" alt="" /></a>
+          <div><div class="page-title">Laporan Keuangan</div><div class="page-sub" id="periodTxt">Bulan ini</div></div>
+        </div>
+        <button class="icon-btn" id="printBtn" title="Cetak laporan"><img src="assets/icons/print.svg" alt="" /></button>
+      </div>
+    </header>
+
+    <section class="card report-hero">
+      <div class="seg" style="margin-bottom:16px" id="kindSeg">
+        <input type="radio" name="kind" id="tExpense" value="expense" checked /><label for="tExpense">Pengeluaran</label>
+        <input type="radio" name="kind" id="tIncome" value="income" /><label for="tIncome">Pemasukan</label>
+      </div>
+      <div class="donut-wrap">
+        <div class="donut">
+          <svg viewBox="0 0 42 42" id="donut"></svg>
+          <div class="donut-center"><small id="donutLbl">Total</small><b id="donutVal">Rp 0</b></div>
+        </div>
+        <div class="legend" id="legend"></div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="chips" id="periodChips"></div>
+    </section>
+
+    <section class="section">
+      <div class="sec-head"><div class="sec-title">Arus Kas 6 Bulan</div></div>
+      <div class="card">
+        <div class="bars" id="bars"></div>
+        <div class="bar-legend"><span><i style="background:var(--income)"></i>Pemasukan</span><span><i style="background:var(--expense)"></i>Pengeluaran</span></div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="sec-head"><div class="sec-title">Rincian Kategori</div></div>
+      <div class="card" id="catList"></div>
+    </section>
+  </div>
+
+  <script src="assets/js/app.js"></script>
+  <script src="assets/js/capacitor.js"></script>
+  <script>
+    renderNav("chart");
+    let period = "month";
+    const kind = () => document.querySelector('input[name="kind"]:checked').value;
+
+    const pc = document.getElementById("periodChips");
+    const drawChips = () => {
+      pc.innerHTML = Object.entries(PERIODS).map(([k, v]) => `<button class="chip ${period === k ? "active" : ""}" data-k="${k}">${v}</button>`).join("");
+    };
+    pc.onclick = (e) => { if (e.target.dataset.k) { period = e.target.dataset.k; drawChips(); render(); } };
+    document.querySelectorAll('input[name="kind"]').forEach((r) => r.addEventListener("change", render));
+
+    function render() {
+      const all = Store.get();
+      const k = kind();
+      const data = filterList(all, period, k);
+      const total = data.reduce((s, x) => s + x.amount, 0);
+      document.getElementById("periodTxt").textContent = PERIODS[period];
+      document.getElementById("donutLbl").textContent = k === "income" ? "Pemasukan" : "Pengeluaran";
+      document.getElementById("donutVal").textContent = rupiahShort(total);
+
+      const byCat = CATEGORIES[k].map((c) => ({ ...c, sum: data.filter((x) => findCat(x).name === c.name).reduce((s, x) => s + x.amount, 0) }))
+        .sort((a, b) => b.sum - a.sum);
+
+      // Donut
+      const r = 15.915, C = 100;
+      let off = 0, segs = `<circle cx="21" cy="21" r="${r}" fill="none" stroke="var(--surface-2)" stroke-width="5.5"/>`;
+      if (total) byCat.filter((c) => c.sum).forEach((c) => {
+        const p = (c.sum / total) * C;
+        segs += `<circle cx="21" cy="21" r="${r}" fill="none" stroke="${c.color}" stroke-width="5.5" stroke-dasharray="${Math.max(p - 0.8, 0.1)} ${C - Math.max(p - 0.8, 0.1)}" stroke-dashoffset="${-off}"/>`;
+        off += p;
+      });
+      document.getElementById("donut").innerHTML = segs;
+      document.getElementById("legend").innerHTML = byCat.map((c) =>
+        `<div class="lg"><i style="background:${c.color}"></i><span>${c.name}</span><b>${total ? Math.round((c.sum / total) * 100) : 0}%</b></div>`).join("");
+
+      // Rincian kategori
+      const max = Math.max(...byCat.map((c) => c.sum), 1);
+      document.getElementById("catList").innerHTML = total
+        ? byCat.map((c) => `<div class="cat-row"><img src="assets/icons/${c.icon}" alt="">
+            <div class="cr-body"><div class="cr-top"><span>${c.name}</span><span>${rupiah(c.sum)}</span></div>
+            <div class="cr-bar"><i style="width:${(c.sum / max) * 100}%;background:${c.color}"></i></div></div></div>`).join("")
+        : emptyHTML("Belum ada data", "Tidak ada transaksi pada periode ini.");
+
+      // Bar 6 bulan
+      const now = new Date(), months = [];
+      for (let i = 5; i >= 0; i--) {
+        const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+        const items = all.filter((x) => { const t = parseDate(x.date); return t.getMonth() === d.getMonth() && t.getFullYear() === d.getFullYear(); });
+        months.push({ label: d.toLocaleDateString("id-ID", { month: "short" }), ...totals(items) });
+      }
+      const bmax = Math.max(...months.map((m) => Math.max(m.inc, m.exp)), 1);
+      document.getElementById("bars").innerHTML = months.map((m) => `
+        <div class="bar-col"><div class="bar-pair">
+          <div class="bar in" style="height:${(m.inc / bmax) * 100}%" title="${rupiah(m.inc)}"></div>
+          <div class="bar out" style="height:${(m.exp / bmax) * 100}%" title="${rupiah(m.exp)}"></div>
+        </div><small>${m.label}</small></div>`).join("");
+    }
+
+    document.getElementById("printBtn").onclick = () => printReport(filterList(Store.get(), period, "all"), period, "all");
+    drawChips();
+    render();
+  </script>
+</body>
+</html>

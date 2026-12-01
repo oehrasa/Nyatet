@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0a4fb4" />
+  <title>Nyatet. — Riwayat</title>
+  <link rel="icon" href="assets/icons/logo.svg" />
+  <link rel="stylesheet" href="assets/css/style.css" />
+  <link rel="manifest" href="manifest.json" />
+  <meta name="theme-color" content="#0a4fb4" />
+  <link rel="apple-touch-icon" href="icons/icon-192.png" />
+</head>
+<body>
+  <div class="app">
+    <header class="hero compact" style="padding-bottom:56px">
+      <div class="topbar">
+        <div class="page-title-row">
+          <a class="icon-btn" href="index.html" title="Kembali"><img src="assets/icons/back.svg" alt="" /></a>
+          <div><div class="page-title">Riwayat Transaksi</div><div class="page-sub" id="countTxt">0 transaksi</div></div>
+        </div>
+        <button class="icon-btn" id="printBtn" title="Cetak laporan"><img src="assets/icons/print.svg" alt="" /></button>
+      </div>
+    </header>
+
+    <div class="search-wrap">
+      <div class="search-box">
+        <img src="assets/icons/search.svg" alt="" />
+        <input id="q" placeholder="Cari keterangan atau kategori…" autocomplete="off" />
+      </div>
+    </div>
+
+    <section class="section" style="margin-top:18px">
+      <div class="chips" id="periodChips"></div>
+      <div class="chips" id="typeChips" style="margin-top:8px"></div>
+    </section>
+
+    <section class="section" style="margin-top:16px">
+      <div class="summary-strip">
+        <div class="card"><div class="ss-label">Masuk</div><div class="ss-val" id="sIn" style="color:var(--income)">Rp 0</div></div>
+        <div class="card"><div class="ss-label">Keluar</div><div class="ss-val" id="sOut" style="color:var(--expense)">Rp 0</div></div>
+        <div class="card"><div class="ss-label">Selisih</div><div class="ss-val" id="sNet">Rp 0</div></div>
+      </div>
+    </section>
+
+    <section class="section" style="margin-top:4px" id="list"></section>
+  </div>
+
+  <script src="assets/js/app.js"></script>
+  <script src="assets/js/capacitor.js"></script>
+  <script>
+    renderNav("history");
+    let period = "all", type = "all";
+    const listEl = document.getElementById("list");
+    const q = document.getElementById("q");
+
+    const chips = (el, map, get, set) => {
+      el.innerHTML = Object.entries(map).map(([k, v]) => `<button class="chip ${get() === k ? "active" : ""}" data-k="${k}">${v}</button>`).join("");
+      el.onclick = (e) => { if (e.target.dataset.k) { set(e.target.dataset.k); chips(el, map, get, set); render(); } };
+    };
+    chips(document.getElementById("periodChips"), PERIODS, () => period, (v) => (period = v));
+    chips(document.getElementById("typeChips"), TYPES, () => type, (v) => (type = v));
+
+    function render() {
+      const data = sortByDate(filterList(Store.get(), period, type, q.value));
+      const t = totals(data);
+      document.getElementById("countTxt").textContent = data.length + " transaksi";
+      document.getElementById("sIn").textContent = rupiahShort(t.inc);
+      document.getElementById("sOut").textContent = rupiahShort(t.exp);
+      document.getElementById("sNet").textContent = rupiahShort(t.inc - t.exp);
+
+      if (!data.length) { listEl.innerHTML = `<div class="card">${emptyHTML("Tidak ada transaksi", "Coba ubah filter atau kata kunci.")}</div>`; return; }
+
+      const groups = {};
+      data.forEach((x) => (groups[x.date] = groups[x.date] || []).push(x));
+      const today = todayISO();
+      listEl.innerHTML = Object.entries(groups).map(([d, items]) => `
+        <div class="day-label">${d === today ? "Hari ini" : dateText(d)}</div>
+        <div class="card trx-list">${items.map((x) => trxHTML(x)).join("")}</div>`).join("");
+    }
+
+    q.addEventListener("input", render);
+    bindDelete(listEl, render);
+    document.getElementById("printBtn").onclick = () => printReport(filterList(Store.get(), period, type, q.value), period, type);
+    render();
+  </script>
+</body>
+</html>

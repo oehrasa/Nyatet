@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0a4fb4" />
+  <title>Nyatet. — Tambah Catatan</title>
+  <link rel="icon" href="assets/icons/logo.svg" />
+  <link rel="stylesheet" href="assets/css/style.css" />
+  <link rel="manifest" href="manifest.json" />
+  <meta name="theme-color" content="#0a4fb4" />
+  <link rel="apple-touch-icon" href="icons/icon-192.png" />
+</head>
+<body>
+  <div class="app">
+    <header class="hero compact">
+      <div class="page-title-row">
+        <a class="icon-btn" href="index.html" title="Kembali"><img src="assets/icons/back.svg" alt="" /></a>
+        <div>
+          <div class="page-title">Tambah Catatan</div>
+          <div class="page-sub">Saldo saat ini: <b id="curBal">Rp 0</b></div>
+        </div>
+      </div>
+    </header>
+
+    <form class="card form-card" id="form">
+      <div class="seg">
+        <input type="radio" name="type" id="tExpense" value="expense" checked />
+        <label for="tExpense">Pengeluaran</label>
+        <input type="radio" name="type" id="tIncome" value="income" />
+        <label for="tIncome">Pemasukan</label>
+      </div>
+
+      <div class="amount-field">
+        <label for="amount">Masukkan nominal</label>
+        <div class="amount-wrap">
+          <span>Rp</span>
+          <input id="amount" inputmode="numeric" placeholder="0" autocomplete="off" required />
+        </div>
+        <div class="quick" id="quick">
+          <button type="button" data-v="10000">10rb</button>
+          <button type="button" data-v="50000">50rb</button>
+          <button type="button" data-v="100000">100rb</button>
+          <button type="button" data-v="500000">500rb</button>
+          <button type="button" data-v="1000000">1jt</button>
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="desc">Keterangan</label>
+        <input id="desc" placeholder="Makan siang, gaji, bensin… (opsional)" autocomplete="off" maxlength="60" />
+      </div>
+      <div class="field">
+        <label for="date">Tanggal</label>
+        <input type="date" id="date" required />
+      </div>
+      <div class="field">
+        <label>Kategori</label>
+        <div class="cat-grid" id="cats"></div>
+      </div>
+
+      <button type="submit" class="btn-primary" id="submitBtn">Simpan Catatan</button>
+    </form>
+    <div class="post-save" id="postSave" hidden>
+      <button type="button" class="btn-secondary" id="btnAgain">Tambah Lagi</button>
+      <a class="btn-primary" href="index.html" id="btnBack">Kembali ke Beranda</a>
+    </div>
+  </div>
+
+  <script src="assets/js/app.js"></script>
+  <script src="assets/js/capacitor.js"></script>
+  <script>
+    renderNav("");
+
+    const form = document.getElementById("form");
+    const amount = document.getElementById("amount");
+    const cats = document.getElementById("cats");
+    document.getElementById("date").value = todayISO();
+    document.getElementById("curBal").textContent = rupiah(balanceOf(Store.get()));
+
+    const fmt = (v) => (v ? new Intl.NumberFormat("id-ID").format(v) : "");
+    amount.addEventListener("input", () => { amount.value = fmt(amount.value.replace(/\D/g, "")); });
+    document.getElementById("quick").onclick = (e) => {
+      const v = e.target.dataset.v;
+      if (!v) return;
+      const cur = Number(amount.value.replace(/\D/g, "")) || 0;
+      amount.value = fmt(cur + Number(v));
+    };
+
+    const renderCats = (type) => {
+      cats.innerHTML = CATEGORIES[type].map((c, i) => `
+        <input type="radio" name="cat" id="c${i}" value="${c.name}" ${i === 0 ? "checked" : ""}>
+        <label for="c${i}"><img src="assets/icons/${c.icon}" alt="">${c.name}</label>`).join("");
+    };
+
+    const qType = new URLSearchParams(location.search).get("type");
+    if (qType === "income") document.getElementById("tIncome").checked = true;
+    renderCats(qType === "income" ? "income" : "expense");
+    form.querySelectorAll('input[name="type"]').forEach((r) => r.addEventListener("change", (e) => renderCats(e.target.value)));
+
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const type = form.type.value;
+      const val = parseInt(amount.value.replace(/\D/g, ""), 10);
+      if (!val) { toast("Nominal belum diisi"); amount.focus(); return; }
+      const list = Store.get();
+      if (type === "expense" && val > balanceOf(list)) { toast("Saldo tidak mencukupi"); return; }
+      const btn = document.getElementById("submitBtn");
+      btn.disabled = true;
+      btn.textContent = "Menyimpan…";
+      const catName = form.cat.value;
+      list.unshift({
+        id: Date.now(),
+        type,
+        date: document.getElementById("date").value,
+        desc: document.getElementById("desc").value.trim() || catName,
+        amount: val,
+        category: catName,
+      });
+      Store.set(list);
+      document.getElementById("curBal").textContent = rupiah(balanceOf(list));
+      btn.disabled = false;
+      btn.textContent = "Simpan Catatan";
+      // Show post-save choice instead of auto-navigating
+      form.hidden = true;
+      const ps = document.getElementById("postSave");
+      ps.hidden = false;
+      toast("Catatan tersimpan ✓");
+    });
+
+    document.getElementById("btnAgain").onclick = () => {
+      // Reset form
+      form.hidden = false;
+      document.getElementById("postSave").hidden = true;
+      amount.value = "";
+      document.getElementById("desc").value = "";
+      document.getElementById("date").value = todayISO();
+      const firstCat = form.querySelector('input[name="cat"]');
+      if (firstCat) firstCat.checked = true;
+      amount.focus();
+    };
+  </script>
+</body>
+</html>
