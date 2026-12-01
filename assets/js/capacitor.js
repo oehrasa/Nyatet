@@ -61,3 +61,7 @@
   }
 })();
 EOF
+// Service worker (PWA) — only in browser, not in APK
+if ("serviceWorker" in navigator && !(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform())) {
+  window.addEventListener("load", () => { navigator.serviceWorker.register("sw.js").catch(() => {}); });
+}
