@@ -48,7 +48,7 @@
 
       <div class="field">
         <label for="desc">Keterangan</label>
-        <input id="desc" placeholder="Makan siang, gaji, bensin…" autocomplete="off" required maxlength="60" />
+        <input id="desc" placeholder="Makan siang, gaji, bensin… (opsional)" autocomplete="off" maxlength="60" />
       </div>
       <div class="field">
         <label for="date">Tanggal</label>
@@ -59,7 +59,11 @@
         <div class="cat-grid" id="cats"></div>
       </div>
 
-      <button type="submit" class="btn-primary">Simpan Catatan</button>
+      <button type="submit" class="btn-primary" id="submitBtn">Simpan Catatan</button>
+      <div class="post-save" id="postSave" hidden>
+        <button type="button" class="btn-secondary" id="btnAgain">Tambah Lagi</button>
+        <a class="btn-primary" href="index.html" id="btnBack">Kembali ke Beranda</a>
+      </div>
     </form>
   </div>
 
@@ -75,15 +79,12 @@
     document.getElementById("curBal").textContent = rupiah(balanceOf(Store.get()));
 
     const fmt = (v) => (v ? new Intl.NumberFormat("id-ID").format(v) : "");
-    const fit = () => (amount.style.width = Math.max(amount.value.length, 1) + 0.6 + "ch");
-    ["input", "change"].forEach((ev) => amount.addEventListener(ev, fit));
-    amount.addEventListener("input", () => { amount.value = fmt(amount.value.replace(/\D/g, "")); fit(); });
+    amount.addEventListener("input", () => { amount.value = fmt(amount.value.replace(/\D/g, "")); });
     document.getElementById("quick").onclick = (e) => {
       const v = e.target.dataset.v;
       if (!v) return;
       const cur = Number(amount.value.replace(/\D/g, "")) || 0;
       amount.value = fmt(cur + Number(v));
-      fit();
     };
 
     const renderCats = (type) => {
@@ -104,18 +105,40 @@
       if (!val) { toast("Nominal belum diisi"); amount.focus(); return; }
       const list = Store.get();
       if (type === "expense" && val > balanceOf(list)) { toast("Saldo tidak mencukupi"); return; }
+      const btn = document.getElementById("submitBtn");
+      btn.disabled = true;
+      btn.textContent = "Menyimpan…";
+      const catName = form.cat.value;
       list.unshift({
         id: Date.now(),
         type,
         date: document.getElementById("date").value,
-        desc: document.getElementById("desc").value.trim(),
+        desc: document.getElementById("desc").value.trim() || catName,
         amount: val,
-        category: form.cat.value,
+        category: catName,
       });
       Store.set(list);
+      document.getElementById("curBal").textContent = rupiah(balanceOf(list));
+      btn.disabled = false;
+      btn.textContent = "Simpan Catatan";
+      // Show post-save choice instead of auto-navigating
+      form.hidden = true;
+      const ps = document.getElementById("postSave");
+      ps.hidden = false;
       toast("Catatan tersimpan ✓");
-      setTimeout(() => (location.href = "index.html"), 700);
     });
+
+    document.getElementById("btnAgain").onclick = () => {
+      // Reset form
+      form.hidden = false;
+      document.getElementById("postSave").hidden = true;
+      amount.value = "";
+      document.getElementById("desc").value = "";
+      document.getElementById("date").value = todayISO();
+      const firstCat = form.querySelector('input[name="cat"]');
+      if (firstCat) firstCat.checked = true;
+      amount.focus();
+    };
   </script>
 </body>
 </html>

@@ -7,6 +7,12 @@
 
   const P = window.Capacitor.Plugins || {};
 
+  // Prevent WebView from drawing under the status bar (fixes notch/top-bar clipping)
+  const SB = P.StatusBar;
+  if (SB && SB.setOverlaysWebView) {
+    SB.setOverlaysWebView({ overlay: false }).catch(() => {});
+  }
+
   function isDark() { return document.body.classList.contains("dark"); }
 
   function syncStatusBar() {
