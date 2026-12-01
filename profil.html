@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0a4fb4" />
+  <title>Nyatet. — Profil</title>
+  <link rel="icon" href="assets/icons/logo.svg" />
+  <link rel="stylesheet" href="assets/css/style.css" />
+</head>
+<body>
+  <div class="app">
+    <header class="hero" style="padding-bottom:76px">
+      <div class="profile-head">
+        <img src="assets/icons/avatar.svg" alt="" />
+        <h2 id="pName">Pengguna Nyatet</h2>
+        <p id="pSince">Mulai mencatat</p>
+      </div>
+    </header>
+
+    <section class="card stat-row">
+      <div><b id="stCount">0</b><small>Transaksi</small></div>
+      <div><b id="stDays">0</b><small>Hari aktif</small></div>
+      <div><b id="stBal">Rp 0</b><small>Saldo</small></div>
+    </section>
+
+    <section class="section">
+      <div class="sec-head"><div class="sec-title">Akun</div></div>
+      <div class="card" style="padding:14px 16px">
+        <label style="font-size:.75rem;font-weight:700;color:var(--text-2)" for="nameIn">Nama tampilan</label>
+        <input class="name-input" id="nameIn" placeholder="Tulis nama kamu" maxlength="24" />
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="sec-head"><div class="sec-title">Pengaturan</div></div>
+      <div class="card">
+        <button class="setting" id="themeRow">
+          <img class="si" src="assets/icons/set-theme.svg" alt="" />
+          <div class="s-body"><div class="s-title">Mode Gelap</div><div class="s-sub">Nyaman untuk malam hari</div></div>
+          <div class="switch"></div>
+        </button>
+        <button class="setting" id="printRow">
+          <img class="si" src="assets/icons/set-print.svg" alt="" />
+          <div class="s-body"><div class="s-title">Cetak Semua Transaksi</div><div class="s-sub">Laporan lengkap siap print / PDF</div></div>
+          <img class="chev" src="assets/icons/chevron.svg" alt="" />
+        </button>
+      </div>
+    </section>
+
+    <section class="section" id="backup">
+      <div class="sec-head"><div class="sec-title">Data</div></div>
+      <div class="card">
+        <button class="setting" id="exportRow">
+          <img class="si" src="assets/icons/set-backup.svg" alt="" />
+          <div class="s-body"><div class="s-title">Cadangkan Data</div><div class="s-sub">Unduh file cadangan (.json)</div></div>
+          <img class="chev" src="assets/icons/chevron.svg" alt="" />
+        </button>
+        <button class="setting" id="importRow">
+          <img class="si" src="assets/icons/set-restore.svg" alt="" />
+          <div class="s-body"><div class="s-title">Pulihkan Data</div><div class="s-sub">Muat dari file cadangan</div></div>
+          <img class="chev" src="assets/icons/chevron.svg" alt="" />
+        </button>
+        <button class="setting" id="resetRow">
+          <img class="si" src="assets/icons/set-reset.svg" alt="" />
+          <div class="s-body"><div class="s-title" style="color:var(--expense)">Reset Semua Data</div><div class="s-sub">Hapus seluruh transaksi, saldo kembali Rp 0</div></div>
+          <img class="chev" src="assets/icons/chevron.svg" alt="" />
+        </button>
+      </div>
+      <input type="file" id="fileIn" accept="application/json,.json" hidden />
+    </section>
+
+    <section class="section">
+      <div class="card">
+        <div class="setting">
+          <img class="si" src="assets/icons/set-info.svg" alt="" />
+          <div class="s-body"><div class="s-title">Tentang Nyatet.</div><div class="s-sub">Data tersimpan di perangkat ini saja.</div></div>
+        </div>
+      </div>
+      <div class="version">Nyatet. versi 2.0</div>
+    </section>
+  </div>
+
+  <script src="assets/js/app.js"></script>
+  <script src="assets/js/capacitor.js"></script>
+  <script>
+    renderNav("user");
+    const nameIn = document.getElementById("nameIn");
+
+    function render() {
+      const all = Store.get();
+      const name = Store.pref("name");
+      document.getElementById("pName").textContent = name || "Pengguna Nyatet";
+      nameIn.value = name || "";
+      document.getElementById("stCount").textContent = all.length;
+      document.getElementById("stDays").textContent = new Set(all.map((x) => x.date)).size;
+      document.getElementById("stBal").textContent = rupiahShort(balanceOf(all));
+      const first = all.map((x) => x.date).sort()[0];
+      document.getElementById("pSince").textContent = first ? "Mencatat sejak " + dateText(first) : "Belum ada catatan";
+    }
+
+    nameIn.addEventListener("change", () => { Store.pref("name", nameIn.value.trim()); render(); toast("Nama disimpan"); });
+    document.getElementById("themeRow").onclick = toggleTheme;
+    document.getElementById("printRow").onclick = () => printReport(Store.get());
+
+    document.getElementById("exportRow").onclick = () => {
+      const blob = new Blob([JSON.stringify(Store.get(), null, 2)], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "nyatet-cadangan-" + todayISO() + ".json";
+      a.click();
+      URL.revokeObjectURL(a.href);
+      toast("File cadangan diunduh");
+    };
+    const fileIn = document.getElementById("fileIn");
+    document.getElementById("importRow").onclick = () => fileIn.click();
+    fileIn.onchange = async () => {
+      const f = fileIn.files[0];
+      if (!f) return;
+      try {
+        const data = JSON.parse(await f.text());
+        if (!Array.isArray(data) || data.some((x) => !x.id || !x.type || !x.date || typeof x.amount !== "number")) throw 0;
+        if (!confirm(`Ganti data sekarang dengan ${data.length} transaksi dari file?`)) return;
+        Store.set(data); render(); toast("Data berhasil dipulihkan");
+      } catch (e) { toast("File cadangan tidak valid"); }
+      fileIn.value = "";
+    };
+    document.getElementById("resetRow").onclick = () => {
+      if (!Store.get().length) return toast("Data sudah kosong");
+      if (confirm("Reset seluruh data dompet ke Rp 0?")) { Store.set([]); render(); toast("Semua data direset"); }
+    };
+    render();
+  </script>
+</body>
+</html>
