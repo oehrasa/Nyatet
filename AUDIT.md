@@ -37,7 +37,7 @@ Counts: P0 = 0, P1 = 1, P2 = 1, P3 = 4.
 - **Fix:** Add a CSP via the manifest (`"content_security_policy": {"extensions": ["script-src 'self' 'unsafe-inline'", "style-src 'self' 'unsafe-inline'", "img-src 'self' data:", "connect-src 'self'"]`) or a meta tag, and prefer DOM APIs for new render code.
 
 ### [P3] Data-derived strings interpolated unescaped into `innerHTML`
-- **Where:** `riwayat.html:77` (`${dateText(d)}`), `laporan.html:112` (`title="${rupiah(m.inc)}"`), `index.html:106` (`rupiah(bal)`), `assets/js/app.js:296` (print header uses formatter output)
+- **Where:** `riwayat.html:78` (`${dateText(d)}`), `laporan.html:113-114` (`title="${rupiah(m.inc)}"`), `index.html:106` (`rupiah(bal)`), `assets/js/app.js:296-299` (print header uses formatter output)
 - **Impact:** Theoretical. The values come from `Intl.NumberFormat`/`Date` formatting and validated dates, so no HTML metacharacter is currently produced.
 - **Evidence:** grep of the listed lines.
 - **Fix:** Wrap formatter output with `esc()` wherever it is interpolated into HTML.
