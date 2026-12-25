@@ -117,7 +117,7 @@
         amount: val,
         category: catName,
       });
-      if (!Store.set(list)) { toast("Gagal menyimpan catatan"); return; }
+      if (!Store.set(list)) { toast("Gagal menyimpan catatan"); btn.disabled = false; btn.textContent = "Simpan Catatan"; return; }
       document.getElementById("curBal").textContent = rupiah(balanceOf(list));
       btn.disabled = false;
       btn.textContent = "Simpan Catatan";

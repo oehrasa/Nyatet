@@ -24,11 +24,11 @@ Counts: P0 = 0, P1 = 1, P2 = 1, P3 = 4.
 
 ## Findings
 
-### [P1] Backup/restore via Documents does not work on Android 11+
+### [P1] Backup/restore via Documents on Android 11+ (untested)
 - **Where:** `profil.html` (export to `Documents/nyatet-backup.json`, restore from the same path), Filesystem plugin mapping
-- **Impact:** On Android 11+ (API 30+), the public Documents folder is not accessible to apps without `MANAGE_EXTERNAL_STORAGE`. The Filesystem plugin maps directory `DOCUMENTS` to `Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS)` (LegacyFilesystemImplementation.kt, plugin 7.1.9). Writing the backup file fails, the export falls back to a browser download, and the restore from Documents finds nothing. Data itself is not lost: localStorage plus the 10 snapshots still exist.
+- **Impact:** Unverified. The Filesystem plugin maps directory `DOCUMENTS` to `Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS)` (LegacyFilesystemImplementation.kt, plugin 7.1.9). Capacitor docs say that on Android 11+ an app can only access the files/folders the app created, which may allow the app to read back files it wrote itself; whether the write itself succeeds without `MANAGE_EXTERNAL_STORAGE` is unknown.
 - **Evidence:** plugin 7.1.9 Kotlin source (`"DOCUMENTS" -> Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS)`); Capacitor docs on scoped storage ("On Android 11 or newer the app can only access the files/folders the app created").
-- **Fix:** Write the backup to the app-private storage (directory `DATA`) as well, and/or treat the manual JSON export as the restore path on Android 11+.
+- **Fix:** Needs a device test. Meanwhile the guaranteed restore path is the file picker (manual JSON import); the Documents path stays a convenience. If the device test shows writes to Documents fail, keep the share-sheet export / file-picker restore as the only guaranteed path.
 
 ### [P2] No Content-Security-Policy
 - **Where:** `manifest.json`, `sw.js`, inline scripts in the HTML pages

@@ -26,7 +26,41 @@ function isValidData(list) {
   return true;
 }
 
+// Perbaiki data yang masih bisa dipulihkan: kategori tidak dikenal -> "Lainnya",
+// desc yang tidak berupa string -> kategori. Jika ada field wajib yang tidak
+// bisa dipulihkan (id, type, date, amount), data tetap dianggap rusak.
+function repairData(list) {
+  if (!Array.isArray(list)) return null;
+  const cats = {};
+  Object.keys(CATEGORIES).forEach((k) => cats[k] = new Set(CATEGORIES[k].map((c) => c.name)));
+  const out = [];
+  for (const x of list) {
+    if (!x || typeof x !== "object") return null;
+    if (typeof x.id !== "number" || !Number.isInteger(x.id)) return null;
+    if (x.type !== "income" && x.type !== "expense") return null;
+    if (typeof x.date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(x.date)) return null;
+    if (typeof x.amount !== "number" || !Number.isFinite(x.amount)) return null;
+    let category = x.category;
+    if (typeof category !== "string" || !cats[x.type] || !cats[x.type].has(category)) category = "Lainnya";
+    let desc = x.desc;
+    if (typeof desc !== "string") desc = category;
+    out.push({ id: x.id, type: x.type, date: x.date, amount: x.amount, desc: desc, category: category });
+  }
+  return out;
+}
+
+// Kembalikan list yang valid; jika belum valid, coba perbaiki; null jika tidak bisa.
+function coerceData(list) {
+  if (isValidData(list)) return list;
+  return repairData(list);
+}
+
 let dataCorrupt = false;
+
+// Nilai mentah (corrupt) yang disimpan di kunci terpisah, untuk export.
+function rawCorrupt() {
+  try { return localStorage.getItem(CORRUPT_KEY); } catch (e) { return null; }
+}
 
 const Store = {
   get() {
@@ -35,10 +69,14 @@ const Store = {
       const raw = localStorage.getItem(STORE_KEY);
       if (raw === null) return [];
       const parsed = JSON.parse(raw);
-      // Data yang tidak lolos validasi juga dianggap rusak,
-      // agar tidak ada path yang menulis data tidak valid.
-      if (!isValidData(parsed)) throw new Error("invalid data");
-      return parsed;
+      // Data yang tidak lolos validasi: coba perbaiki dulu (kategori/desc),
+      // lalu tulis kembali data yang sudah diperbaiki.
+      const fixed = coerceData(parsed);
+      if (!fixed) throw new Error("invalid data");
+      if (fixed !== parsed) {
+        try { localStorage.setItem(STORE_KEY, JSON.stringify(fixed)); } catch (e) {}
+      }
+      return fixed;
     } catch (e) {
       // JSON rusak: simpan nilai mentah di kunci terpisah, blokir tulis,
       // dan tawarkan pemulihan dari snapshot terbaru.
@@ -50,19 +88,22 @@ const Store = {
   set(list) {
     if (dataCorrupt) return false;
     if (!isValidData(list)) return false;
+    if (list.length === 0) snapshotCurrent();
     try {
       localStorage.setItem(STORE_KEY, JSON.stringify(list));
-      rememberSnapshot(list).catch(() => {});
+      if (list.length > 0) rememberSnapshot(list).catch(() => {});
       return true;
     } catch (e) { return false; }
   },
   restore(list) {
-    if (!isValidData(list)) return false;
+    const valid = coerceData(list);
+    if (!valid) return false;
+    snapshotCurrent();
     try {
-      localStorage.setItem(STORE_KEY, JSON.stringify(list));
+      localStorage.setItem(STORE_KEY, JSON.stringify(valid));
       dataCorrupt = false;
       try { localStorage.removeItem(CORRUPT_KEY); } catch (e) {}
-      rememberSnapshot(list).catch(() => {});
+      if (valid.length > 0) rememberSnapshot(valid).catch(() => {});
       return true;
     } catch (e) { return false; }
   },
@@ -78,6 +119,19 @@ const Store = {
     } catch (e) { return null; }
   },
 };
+
+// Simpan snapshot data saat ini sebelum data ditimpa (reset atau restore),
+// supaya data sebelum reset/restore tidak hilang dari daftar snapshot.
+// Dihindari duplikat bila data itu sudah menjadi snapshot terbaru.
+async function snapshotCurrent() {
+  try {
+    const cur = Store.get();
+    if (!cur || cur.length === 0) return;
+    const snaps = await loadSnapshots();
+    if (snaps && snaps.length && JSON.stringify(snaps[snaps.length - 1]) === JSON.stringify(cur)) return;
+    await rememberSnapshot(cur);
+  } catch (e) {}
+}
 
 const CATEGORIES = {
   expense: [

@@ -366,4 +366,7 @@ body.dark .nav-item.active { color: #5ea0ff; }
 .lock-card label{display:block;margin-top:10px;font-size:13px;font-weight:700;color:var(--text-2)}
 .lock-card input[type="password"]{width:100%;box-sizing:border-box;padding:10px;border:1px solid #ccc;border-radius:8px;font-size:16px;text-align:center;letter-spacing:6px}
 .lock-actions{display:flex;gap:10px;justify-content:center;margin-top:16px}
+#pinSetupModal, #recCodeModal, #recoveryModal { z-index: 1001; }
 .lock-err{color:#c0392b;font-size:13px;min-height:18px;margin:8px 0 0}
+.switch.on { background: var(--brand-600); }
+.switch.on::after { left: 23px; }

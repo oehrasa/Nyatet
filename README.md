@@ -85,7 +85,9 @@ Data transaksi disimpan di `localStorage` (kunci `dataKeuanganElegan`), format s
 - Setiap write menyimpan snapshot terakhir 10 transaksi. Di Android, snapshot disimpan lewat Capacitor Filesystem di direktori `DATA`; di PWA, lewat IndexedDB.
 - Jika data lokal rusak, Nyatet menyimpan nilai mentah di kunci terpisah, memblokir tulis, dan menawarkan pulihkan dari snapshot terakhir. Data tidak otomatis dihapus.
 - Data di-validate ulang pada setiap jalur pulihkan: snapshot, backup Documents, dan file JSON yang diimpor.
-- Reset seluruh data hanya menghapus transaksi, dan tetap menyimpan snapshot terbaru.
+- Record dengan `desc` yang hilang atau kategori tidak dikenal akan diperbaiki otomatis (desc menjadi kategori, kategori menjadi "Lainnya"); data yang tidak bisa diperbaiki tetap dianggap rusak.
+- Reset seluruh data menghapus transaksi, tetapi snapshot data sebelum reset tetap disimpan; Profil juga menampilkan daftar snapshot (tanggal + jumlah transaksi) yang bisa dipulihkan.
+- Backup Documents tidak ditimpa bila sudah ada; saat data korup, export berisi nilai mentah (bukan `[]`).
 
 ## Kunci Pengaturan
 
@@ -93,9 +95,10 @@ Fitur ini bersifat opt-in. Aktifkan lewat "Kunci Pengaturan" di halaman Profil, 
 
 - Di Android, tombol "Buka dengan biometrik" tersedia jika perangkat mendukung Face ID, Touch ID, atau fingerprint. PIN tetap menjadi alternatif.
 - PWA: hanya PIN.
-- Setelah 5 kesalahan PIN, ada jeda 30 detik (tersimpan di localStorage).
+- Setelah 5 kesalahan PIN (counter kesalahan juga disimpan, jadi reload tidak meresetnya), ada jeda 30 detik (tersimpan di localStorage).
 - Mematikan kunci atau mengubah PIN memerlukan PIN yang benar.
-- Ini UI lock, bukan enkripsi.
+- "Lupa PIN?" memakai kode pemulihan (ditampilkan sekali saat PIN baru diatur, atau setelah unlock untuk PIN yang sudah ada). Kode hanya disimpan sebagai hash; menyimpannya harus dikonfirmasi lewat checkbox sebelum kode disimpan.
+- Halaman kembali ke lock (overlay muncul lagi) saat halaman dipakai lagi dari background (visibilitychange) atau saat aplikasi kembali ke foreground di Android. Ini UI lock, bukan enkripsi.
 
 ## Lisensi
 
