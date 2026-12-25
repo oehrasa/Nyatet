@@ -1,5 +1,6 @@
 {
   "appId": "com.nyatet.app",
   "appName": "Nyatet.",
-  "webDir": "www"
+  "webDir": "www",
+  "plugins": ["@capgo/capacitor-native-biometric"]
 }

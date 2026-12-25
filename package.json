@@ -17,7 +17,8 @@
     "@capacitor/filesystem": "^7.1.9",
     "@capacitor/share": "^7.0.4",
     "@capacitor/status-bar": "^7.0.6",
-    "@capgo/capacitor-pdf-generator": "^7.2.5"
+    "@capgo/capacitor-pdf-generator": "^7.2.5",
+    "@capgo/capacitor-native-biometric": "^7.6.0"
   },
   "private": true,
   "devDependencies": {

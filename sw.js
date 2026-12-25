@@ -1,7 +1,7 @@
-const CACHE = "nyatet-v2";
+const CACHE = "nyatet-v5";
 const ASSETS = [
   "./", "index.html", "tambah.html", "riwayat.html", "laporan.html", "profil.html",
-  "assets/css/style.css", "assets/js/app.js", "assets/js/capacitor.js",
+  "assets/css/style.css", "assets/js/app.js", "assets/js/capacitor.js", "assets/js/lock.js",
   "manifest.json", "favicon.png",
   "icons/icon-192.png", "icons/icon-512.png",
 ];

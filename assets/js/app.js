@@ -2,14 +2,74 @@
    NYATET. — logika bersama untuk semua halaman
    ========================================================== */
 const STORE_KEY = "dataKeuanganElegan"; // sama dengan versi lama → data lama tetap terbaca
+const CORRUPT_KEY = STORE_KEY + "_corrupt"; // menyimpan nilai corrupt agar tidak hilang
+const MAX_SNAPSHOTS = 10;
+const SNAPSHOT_PATH = "nyatet-snapshots.json";
+const SNAPSHOT_DIR = "DATA";
 const ICON = "assets/icons/";
+
+// Validasi data transaksi: array; tiap item punya id (int), type (income/expense),
+// date ("YYYY-MM-DD"), amount (number), desc (string), category (sesuai type).
+function isValidData(list) {
+  if (!Array.isArray(list)) return false;
+  const cats = {};
+  Object.keys(CATEGORIES).forEach((k) => cats[k] = new Set(CATEGORIES[k].map((c) => c.name)));
+  for (const x of list) {
+    if (!x || typeof x !== "object") return false;
+    if (typeof x.id !== "number" || !Number.isInteger(x.id)) return false;
+    if (x.type !== "income" && x.type !== "expense") return false;
+    if (typeof x.date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(x.date)) return false;
+    if (typeof x.amount !== "number" || !Number.isFinite(x.amount)) return false;
+    if (typeof x.desc !== "string") return false;
+    if (typeof x.category !== "string" || !cats[x.type] || !cats[x.type].has(x.category)) return false;
+  }
+  return true;
+}
+
+let dataCorrupt = false;
 
 const Store = {
   get() {
-    try { return JSON.parse(localStorage.getItem(STORE_KEY)) || []; } catch (e) { return []; }
+    if (dataCorrupt) return [];
+    try {
+      const raw = localStorage.getItem(STORE_KEY);
+      if (raw === null) return [];
+      const parsed = JSON.parse(raw);
+      // Data yang tidak lolos validasi juga dianggap rusak,
+      // agar tidak ada path yang menulis data tidak valid.
+      if (!isValidData(parsed)) throw new Error("invalid data");
+      return parsed;
+    } catch (e) {
+      // JSON rusak: simpan nilai mentah di kunci terpisah, blokir tulis,
+      // dan tawarkan pemulihan dari snapshot terbaru.
+      try { localStorage.setItem(CORRUPT_KEY, localStorage.getItem(STORE_KEY)); } catch (e2) {}
+      dataCorrupt = true;
+      return [];
+    }
   },
   set(list) {
-    try { localStorage.setItem(STORE_KEY, JSON.stringify(list)); } catch (e) {}
+    if (dataCorrupt) return false;
+    if (!isValidData(list)) return false;
+    try {
+      localStorage.setItem(STORE_KEY, JSON.stringify(list));
+      rememberSnapshot(list).catch(() => {});
+      return true;
+    } catch (e) { return false; }
+  },
+  restore(list) {
+    if (!isValidData(list)) return false;
+    try {
+      localStorage.setItem(STORE_KEY, JSON.stringify(list));
+      dataCorrupt = false;
+      try { localStorage.removeItem(CORRUPT_KEY); } catch (e) {}
+      rememberSnapshot(list).catch(() => {});
+      return true;
+    } catch (e) { return false; }
+  },
+  isCorrupt() { return dataCorrupt; },
+  clearCorrupt() {
+    try { localStorage.removeItem(CORRUPT_KEY); } catch (e) {}
+    dataCorrupt = false;
   },
   pref(key, val) {
     try {
@@ -60,6 +120,80 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&
 const balanceOf = (list) => list.reduce((t, x) => (x.type === "income" ? t + x.amount : t - x.amount), 0);
 const totals = (list) => list.reduce((t, x) => { t[x.type === "income" ? "inc" : "exp"] += x.amount; return t; }, { inc: 0, exp: 0 });
 
+/* ---------- Snapshot data (10 terakhir) ----------
+   Backend: Capacitor Filesystem (directory "DATA") di Android,
+   IndexedDB di PWA. */
+function isNativePlatform() {
+  return !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+}
+function getFsPlugin() {
+  return (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Filesystem) || null;
+}
+function openIndexedDb() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open("nyatet-snapshots", 1);
+    req.onupgradeneeded = () => { const db = req.result; if (!db.objectStoreNames.contains("snapshots")) db.createObjectStore("snapshots"); };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+async function loadSnapshots() {
+  if (isNativePlatform() && getFsPlugin()) {
+    try {
+      const res = await getFsPlugin().readFile({ path: SNAPSHOT_PATH, directory: SNAPSHOT_DIR, encoding: "utf8" });
+      return JSON.parse(res.data);
+    } catch (e) { return []; }
+  }
+  if (typeof indexedDB === "undefined") return [];
+  return openIndexedDb().then((db) => new Promise((resolve) => {
+    const tx = db.transaction("snapshots", "readonly");
+    const r = tx.objectStore("snapshots").get("snapshots");
+    r.onsuccess = () => resolve(r.result || []);
+    r.onerror = () => resolve([]);
+  }));
+}
+async function persistSnapshots(lists) {
+  if (isNativePlatform() && getFsPlugin()) {
+    try { await getFsPlugin().writeFile({ path: SNAPSHOT_PATH, data: JSON.stringify(lists), directory: SNAPSHOT_DIR, encoding: "utf8" }); } catch (e) {}
+    return;
+  }
+  if (typeof indexedDB === "undefined") return;
+  return openIndexedDb().then((db) => new Promise((resolve) => {
+    const tx = db.transaction("snapshots", "readwrite");
+    tx.objectStore("snapshots").put(lists, "snapshots");
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => resolve();
+  }));
+}
+async function rememberSnapshot(list) {
+  let snaps = await loadSnapshots();
+  snaps.push(list);
+  if (snaps.length > MAX_SNAPSHOTS) snaps = snaps.slice(-MAX_SNAPSHOTS);
+  await persistSnapshots(snaps);
+}
+async function latestSnapshot() {
+  const snaps = await loadSnapshots();
+  return snaps.length ? snaps[snaps.length - 1] : null;
+}
+async function restoreFromLatestSnapshot() {
+  const snap = await latestSnapshot();
+  if (!snap || !isValidData(snap)) return false;
+  return Store.restore(snap);
+}
+
+/* ---------- Perbaikan data korup ---------- */
+(async function maybeRestoreCorrupt() {
+  if (!Store.isCorrupt()) return;
+  const snap = await latestSnapshot();
+  if (snap && isValidData(snap)) {
+    if (confirm("Data lokal rusak. Pulihkan dari snapshot terbaru?")) {
+      if (Store.restore(snap)) toast("Data pulihkan dari snapshot terbaru.");
+    }
+  } else {
+    toast("Data lokal rusak dan tidak ada snapshot yang valid.");
+  }
+})();
+
 /* ---------- Filter periode ---------- */
 const PERIODS = { all: "Semua Waktu", day: "Hari Ini", week: "Minggu Ini", month: "Bulan Ini" };
 const TYPES = { all: "Semua Jenis", income: "Pemasukan", expense: "Pengeluaran" };
@@ -107,9 +241,9 @@ function bindDelete(container, onDone) {
     const btn = e.target.closest("[data-del]");
     if (!btn) return;
     if (!confirm("Hapus catatan transaksi ini?")) return;
-    Store.set(Store.get().filter((x) => x.id !== Number(btn.dataset.del)));
-    toast("Transaksi dihapus");
-    onDone && onDone();
+    const ok = Store.set(Store.get().filter((x) => x.id !== Number(btn.dataset.del)));
+    if (ok) { toast("Transaksi dihapus"); onDone && onDone(); }
+    else { toast("Gagal menyimpan: data tidak valid"); }
   });
 }
 

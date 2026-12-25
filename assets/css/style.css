@@ -357,3 +357,13 @@ body.dark .nav-item.active { color: #5ea0ff; }
 }
 .post-save .btn-secondary { background: var(--surface); color: var(--text); border: 1.5px solid var(--border); }
 .post-save .btn-primary { background: var(--brand-600); color: #fff; border: none; }
+
+/* ===== Kunci profil.html ===== */
+.lock-overlay{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;z-index:1000;padding:20px}
+.lock-card{background:#fff;border-radius:14px;box-shadow:0 12px 40px rgba(0,0,0,.25);padding:24px;max-width:340px;width:100%;text-align:center}
+.lock-card h2{margin:0 0 8px}
+.lock-card p{margin:6px 0}
+.lock-card label{display:block;margin-top:10px;font-size:13px;font-weight:700;color:var(--text-2)}
+.lock-card input[type="password"]{width:100%;box-sizing:border-box;padding:10px;border:1px solid #ccc;border-radius:8px;font-size:16px;text-align:center;letter-spacing:6px}
+.lock-actions{display:flex;gap:10px;justify-content:center;margin-top:16px}
+.lock-err{color:#c0392b;font-size:13px;min-height:18px;margin:8px 0 0}

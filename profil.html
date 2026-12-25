@@ -48,6 +48,23 @@
           <div class="s-body"><div class="s-title">Cetak Semua Transaksi</div><div class="s-sub">Laporan lengkap siap print / PDF</div></div>
           <img class="chev" src="assets/icons/chevron.svg" alt="" />
         </button>
+        <button class="setting" id="lockRow">
+          <img class="si" src="assets/icons/set-theme.svg" alt="" />
+          <div class="s-body"><div class="s-title">Kunci Pengaturan</div><div class="s-sub">6-digit PIN untuk membuka halaman Profil</div></div>
+          <div class="switch"></div>
+        </button>
+      </div>
+      <div class="card" id="lockManage" style="display:none;">
+        <button class="setting" id="lockDisableRow">
+          <img class="si" src="assets/icons/set-backup.svg" alt="" />
+          <div class="s-body"><div class="s-title">Matikan Kunci</div><div class="s-sub">Izinkan akses tanpa PIN</div></div>
+          <img class="chev" alt="" />
+        </button>
+        <button class="setting" id="lockChangeRow">
+          <img class="si" src="assets/icons/set-theme.svg" alt="" />
+          <div class="s-body"><div class="s-title">Ubah PIN</div><div class="s-sub">Masukkan PIN lama untuk mengubah PIN</div></div>
+          <img class="chev" alt="" />
+        </button>
       </div>
     </section>
 
@@ -84,8 +101,38 @@
     </section>
   </div>
 
+  <!-- Modal buat PIN baru -->
+  <div id="pinSetupModal" class="lock-overlay" style="display:none;">
+    <div class="lock-card">
+      <h2>Buat PIN</h2>
+      <p>PIN 6 digit, dikonfirmasi sekali lagi.</p>
+      <label for="pinSetup1">PIN</label>
+      <input type="password" id="pinSetup1" maxlength="6" inputmode="numeric" autocomplete="off" />
+      <label for="pinSetup2">Ulangi PIN</label>
+      <input type="password" id="pinSetup2" maxlength="6" inputmode="numeric" autocomplete="off" />
+      <div class="lock-actions">
+        <button type="button" id="pinSetupOk">Simpan</button>
+        <button type="button" id="pinSetupCancel">Batal</button>
+      </div>
+    </div>
+  </div>
+  <!-- Overlay kunci profil (hanya terlihat saat "Kunci Pengaturan" aktif) -->
+  <div id="lockOverlay" class="lock-overlay" style="display:none;">
+    <div class="lock-card">
+      <h2>Kunci Pengaturan</h2>
+      <p>Masuk PIN 6 digit untuk membuka Profil.</p>
+      <input type="password" id="lockPinInput" maxlength="6" inputmode="numeric" placeholder="••••••" autocomplete="off" />
+      <div class="lock-actions">
+        <button type="button" id="lockOpenBtn">Buka</button>
+        <button type="button" id="lockBioBtn" style="display:none;">Buka dengan biometrik</button>
+      </div>
+      <p id="lockErr" class="lock-err"></p>
+      <p id="lockInfo">Belum diatur? <a href="#" id="lockSetupLink">Buat PIN</a></p>
+    </div>
+  </div>
   <script src="assets/js/app.js"></script>
   <script src="assets/js/capacitor.js"></script>
+  <script src="assets/js/lock.js"></script>
   <script>
     renderNav("user");
     const nameIn = document.getElementById("nameIn");
@@ -155,9 +202,9 @@
         try {
           const r = await fs.readFile({ path: "nyatet-backup.json", directory: "DOCUMENTS", encoding: "utf8" });
           const data = JSON.parse(r.data);
-          if (!Array.isArray(data) || data.some((x) => !x.id || !x.type || !x.date || typeof x.amount !== "number")) throw new Error("invalid");
+          if (!isValidData(data)) throw new Error("invalid");
           if (!confirm(`Ditemukan ${data.length} transaksi di backup Documents. Pulihkan?`)) return;
-          Store.set(data); render(); toast("Data berhasil dipulihkan dari Documents");
+          if (Store.set(data)) { render(); toast("Data berhasil dipulihkan dari Documents"); } else { toast("Gagal menyimpan data"); }
           return;
         } catch (e) {
           // File not found or invalid — fall through to file picker
@@ -174,33 +221,113 @@
       if (!f) return;
       try {
         const data = JSON.parse(await f.text());
-        if (!Array.isArray(data) || data.some((x) => !x.id || !x.type || !x.date || typeof x.amount !== "number")) throw 0;
+        if (!isValidData(data)) throw 0;
         if (!confirm(`Ganti data sekarang dengan ${data.length} transaksi dari file?`)) return;
-        Store.set(data); render(); toast("Data berhasil dipulihkan");
+        if (Store.set(data)) { render(); toast("Data berhasil dipulihkan"); } else { toast("Gagal menyimpan data"); }
       } catch (e) { toast("File cadangan tidak valid"); }
       fileIn.value = "";
     };
 
-    // Auto-restore on first launch: if no local data but backup exists in Documents
-    (async () => {
+    // Auto-restore on first launch: if no local data but backup exists in Documents.
+    // Hanya dijalankan setelah kunci (jika aktif) dibuka.
+    async function maybeAutoRestore() {
       if (Store.get().length > 0) return;
       const fs = FS();
       if (!fs) return;
       try {
         const r = await fs.readFile({ path: "nyatet-backup.json", directory: "DOCUMENTS", encoding: "utf8" });
         const data = JSON.parse(r.data);
-        if (Array.isArray(data) && data.length > 0) {
+        if (isValidData(data) && data.length > 0) {
           if (confirm(`Ditemukan ${data.length} transaksi di backup Documents. Pulihkan?`)) {
-            Store.set(data); render(); toast("Data dipulihkan dari backup");
+            if (Store.set(data)) { render(); toast("Data dipulihkan dari backup"); }
           }
         }
       } catch (e) { /* no backup file — normal for first install */ }
-    })();
+    }
+    // Auto-restore hanya dipicu setelah kunci (jika aktif) dibuka.
+    const lockActive = () => !!(window.NyatetLock && (NyatetLock.isOn() || NyatetLock.isLocked()));
+    if (!lockActive()) maybeAutoRestore();
     document.getElementById("resetRow").onclick = () => {
       if (!Store.get().length) return toast("Data sudah kosong");
-      if (confirm("Reset seluruh data dompet ke Rp 0?")) { Store.set([]); render(); toast("Semua data direset"); }
+      if (confirm("Reset seluruh data dompet ke Rp 0?")) { if (Store.set([])) { render(); toast("Semua data direset"); } else { toast("Gagal menyimpan"); } }
     };
-    render();
+
+    // ===== Kunci Pengaturan =====
+    const lockOverlay = document.getElementById("lockOverlay");
+    const lockPinInput = document.getElementById("lockPinInput");
+    const lockErr = document.getElementById("lockErr");
+    const lockInfo = document.getElementById("lockInfo");
+    const lockBioBtn = document.getElementById("lockBioBtn");
+    const pinSetupModal = document.getElementById("pinSetupModal");
+    const pinSetup1 = document.getElementById("pinSetup1");
+    const pinSetup2 = document.getElementById("pinSetup2");
+    const pinSetupOk = document.getElementById("pinSetupOk");
+    const pinSetupCancel = document.getElementById("pinSetupCancel");
+
+    function showPinSetup() { pinSetupModal.style.display = "flex"; pinSetup1.value = ""; pinSetup2.value = ""; pinSetup1.focus(); }
+    pinSetupCancel.onclick = () => { pinSetupModal.style.display = "none"; };
+    pinSetupOk.onclick = async () => {
+      const r = await NyatetLock.setPin(pinSetup1.value.trim(), pinSetup2.value.trim());
+      if (r) { toast(r); return; }
+      pinSetupModal.style.display = "none";
+      NyatetLock.showLock();
+    };
+    document.getElementById("lockSetupLink").onclick = (e) => { e.preventDefault(); showPinSetup(); };
+
+    document.getElementById("lockOpenBtn").onclick = async () => {
+      const pin = lockPinInput.value.trim();
+      if (await NyatetLock.verify(pin)) { NyatetLock.hideLock(); }
+    };
+    if (lockBioBtn) {
+      lockBioBtn.onclick = async () => {
+        if (await NyatetLock.biometric()) { NyatetLock.hideLock(); }
+      };
+    }
+
+    // lockRow: jika mati → tampilkan modal buat PIN; jika hidup → minta PIN lama untuk mematikan
+    document.getElementById("lockRow").onclick = () => {
+      if (!NyatetLock.isOn()) { showPinSetup(); return; }
+      const p = prompt("Masukkan PIN 6 digit untuk mematikan kunci?");
+      if (p && p.length === 6) {
+        NyatetLock.checkPin(p).then((ok) => {
+          if (ok) NyatetLock.disable();
+          else toast("PIN salah");
+        });
+      }
+    };
+    document.getElementById("lockDisableRow").onclick = () => {
+      const p = prompt("Masukkan PIN 6 digit untuk mematikan kunci?");
+      if (p && p.length === 6) {
+        NyatetLock.checkPin(p).then((ok) => {
+          if (ok) NyatetLock.disable();
+          else toast("PIN salah");
+        });
+      }
+    };
+    document.getElementById("lockChangeRow").onclick = () => {
+      const p = prompt("Masukkan PIN lama untuk mengubah PIN?");
+      if (p && p.length === 6) {
+        NyatetLock.checkPin(p).then((ok) => {
+          if (ok) showPinSetup();
+          else toast("PIN salah");
+        });
+      }
+    };
+
+    // Saat overlay disembunyikan, jalankan auto-restore dari backup (hanya jika belum pernah dijalankan)
+    window.addEventListener("nyatet:lock-unlocked", () => { maybeAutoRestore(); render(); });
+
+    // Jika kunci aktif, tampilkan overlay pada load
+    (function initLock() {
+      const lockManage = document.getElementById("lockManage");
+      if (NyatetLock.isOn() || NyatetLock.isLocked()) {
+        NyatetLock.showLock();
+        lockManage.style.display = "block";
+      } else {
+        lockManage.style.display = "none";
+        render();
+      }
+    })();
   </script>
 </body>
 </html>
